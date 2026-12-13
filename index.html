@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14532d">
+<title>Évangélisation Douala</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<style>
+  :root { --vert:#14532d; --fond:#fffdf7; --texte:#1c1917; --bord:#d6d3c8; }
+  * { box-sizing:border-box; }
+  html,body { height:100%; margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; color:var(--texte); overflow:hidden; }
+  #map { position:absolute; inset:0; }
+  .maplibregl-ctrl-group button { width:44px; height:44px; }
+  .barre { position:absolute; top:0; left:0; right:0; z-index:1000; background:var(--vert); color:#fff;
+    padding:calc(env(safe-area-inset-top,0px) + 8px) 12px 8px; }
+  .l1 { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+  .l1 h1 { font-size:17px; margin:0; font-weight:700; flex:1; min-width:140px; }
+  .compte { font-size:13px; display:flex; gap:10px; flex-wrap:wrap; }
+  .compte span::before { content:""; display:inline-block; width:10px; height:10px; border-radius:50%; background:var(--c); margin-right:4px; border:1px solid #fff; }
+  .l2 { display:flex; gap:8px; margin-top:8px; }
+  .l2 input { flex:1; min-width:0; font-size:16px; padding:9px 12px; border-radius:20px; border:0; }
+  .l2 button { padding:0 16px; border-radius:20px; border:0; background:#fff; color:var(--vert); font-weight:700; font-size:15px; }
+  #aide,#etat { font-size:12.5px; margin:5px 2px 0; opacity:.95; }
+  .actions { position:absolute; right:12px; bottom:calc(env(safe-area-inset-bottom,0px) + 16px); z-index:1000; display:flex; flex-direction:column; gap:8px; align-items:flex-end; }
+  .actions button { min-height:44px; padding:0 16px; font-size:15px; font-weight:600; border:0; border-radius:22px; background:var(--vert); color:#fff; box-shadow:0 2px 8px rgba(0,0,0,.35); }
+  .actions button.sec { background:#fff; color:var(--vert); border:2px solid var(--vert); }
+  #fiche { position:absolute; left:0; right:0; bottom:0; z-index:1100; background:var(--fond); border-radius:18px 18px 0 0;
+    padding:16px 16px calc(env(safe-area-inset-bottom,0px) + 16px); box-shadow:0 -4px 16px rgba(0,0,0,.3);
+    transform:translateY(105%); transition:transform .2s; max-width:560px; margin:0 auto; }
+  #fiche.ouverte { transform:none; }
+  #fiche h2 { margin:0 0 6px; font-size:17px; }
+  .statuts { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:10px; }
+  .statuts button { min-height:48px; border-radius:10px; border:2px solid var(--bord); background:#fff; font-size:15px; font-weight:600; color:var(--texte); }
+  .statuts button.actif { color:#fff; border-color:transparent; background:var(--c); }
+  #fiche input,#fiche textarea { width:100%; font:inherit; font-size:16px; padding:10px; border:1px solid var(--bord); border-radius:10px; margin-bottom:8px; background:#fff; }
+  #fiche textarea { min-height:70px; resize:vertical; }
+  .bas { display:flex; gap:8px; }
+  .bas button { flex:1; min-height:46px; border-radius:10px; border:0; font-size:15px; font-weight:600; }
+  #fermer { background:var(--vert); color:#fff; }
+  #suppr { background:#fee2e2; color:#991b1b; }
+  .date { font-size:13px; color:#57534e; margin:0 0 8px; }
+  #msg { position:absolute; top:calc(env(safe-area-inset-top,0px) + 160px); left:50%; transform:translateX(-50%); z-index:1200; background:#1c1917; color:#fff;
+    padding:9px 16px; border-radius:20px; font-size:14px; opacity:0; transition:opacity .2s; pointer-events:none; max-width:90%; text-align:center; }
+  #msg.on { opacity:1; }
+  #ecran { position:fixed; inset:0; z-index:3000; background:var(--vert); color:#fff; display:flex; align-items:center; justify-content:center; padding:24px; }
+  #ecran[hidden] { display:none; }
+  #ecran div { width:100%; max-width:420px; }
+  #ecran h2 { margin:0 0 10px; font-size:22px; }
+  #ecran p { margin:0 0 14px; line-height:1.45; font-size:15px; }
+  #ecran input { width:100%; font-size:18px; padding:14px; border-radius:12px; border:0; margin-bottom:10px; }
+  #ecran button { width:100%; min-height:50px; border-radius:12px; border:0; background:#fff; color:var(--vert); font-size:17px; font-weight:700; }
+  #erreurEq { color:#fecaca; min-height:20px; font-size:14px; }
+  @media (prefers-reduced-motion:reduce) { #fiche,#msg { transition:none; } }
+</style>
+</head>
+<body>
+<div id="ecran" hidden>
+  <div>
+    <h2>Code d'équipe</h2>
+    <p>Tape le code de ton équipe. Tous les appareils qui utilisent le même code voient les mêmes maisons. Lettres, chiffres et tirets, 6 caractères minimum.</p>
+    <input id="codeEq" placeholder="ex. bonamoussadi-lion-4821" autocapitalize="none" autocomplete="off" spellcheck="false">
+    <p id="erreurEq"></p>
+    <button id="okEq">Entrer</button>
+  </div>
+</div>
+
+<div class="barre" id="barre">
+  <div class="l1">
+    <h1>Évangélisation Douala</h1>
+    <div class="compte" id="compte"></div>
+  </div>
+  <div class="l2">
+    <input id="quartier" placeholder="Chercher un quartier (ex. Bonamoussadi)" enterkeyhint="search">
+    <button id="btnAller">Aller</button>
+  </div>
+  <p id="aide">Touche la carte pour marquer une maison. Deux doigts pour tourner la carte.</p>
+  <p id="etat"></p>
+</div>
+<div id="map"></div>
+<div id="msg"></div>
+
+<div class="actions">
+  <button class="sec" id="btnVue">Satellite</button>
+  <button class="sec" id="btnSauve">Sauvegarder</button>
+  <button class="sec" id="btnRestaure">Restaurer</button>
+  <button class="sec" id="btnEquipe">Changer d'équipe</button>
+  <button class="sec" id="btnPos">Ma position</button>
+  <button id="btnIci">Marquer ici</button>
+</div>
+<input type="file" id="fichier" accept=".json,application/json" hidden>
+
+<div id="fiche" role="dialog" aria-label="Fiche maison">
+  <h2>Maison</h2>
+  <p class="date" id="fDate"></p>
+  <div class="statuts" id="statuts"></div>
+  <input id="fNom" placeholder="Nom ou repère (ex. portail bleu)">
+  <textarea id="fNote" placeholder="Remarque (ex. repasser samedi)"></textarea>
+  <div class="bas">
+    <button id="suppr">Supprimer</button>
+    <button id="fermer">Terminé</button>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script>
+const SUPA = "https://gjdzkgzeumqnstpbgruq.supabase.co";
+const CLE_PUB = "sb_publishable_gmWko5iOT6Qz6oyYLw_NtQ_eZKmLDVn";
+const STATUTS = {
+  visite:   { nom:"Visitée",   c:"#15803d" },
+  revoir:   { nom:"À revoir",  c:"#d97706" },
+  interesse:{ nom:"Intéressé", c:"#1d4ed8" },
+  absent:   { nom:"Absent",    c:"#57534e" }
+};
+const DISTANCE_MIN = 12; // mètres : en dessous, même maison
+
+function normaliser(t) { return t.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, "-"); }
+let equipe = "";
+try { equipe = localStorage.getItem("evange-equipe") || ""; } catch (e) {}
+
+if (!equipe) {
+  const ecran = document.getElementById("ecran");
+  ecran.hidden = false;
+  const valider = () => {
+    const c = normaliser(document.getElementById("codeEq").value);
+    if (!/^[a-z0-9_-]{6,}$/.test(c)) { document.getElementById("erreurEq").textContent = "Code non valide : 6 caractères minimum, lettres, chiffres ou tirets."; return; }
+    try { localStorage.setItem("evange-equipe", c); } catch (e) { document.getElementById("erreurEq").textContent = "Impossible d'enregistrer le code sur cet appareil."; return; }
+    location.reload();
+  };
+  document.getElementById("okEq").onclick = valider;
+  document.getElementById("codeEq").addEventListener("keydown", e => { if (e.key === "Enter") valider(); });
+} else {
+  demarrer();
+}
+
+function demarrer() {
+const CLE_LOC = "evange-douala-" + equipe;
+const CLE_CURS = "evange-curseur-" + equipe;
+
+let maisons = [];
+try {
+  let brut = localStorage.getItem(CLE_LOC);
+  if (brut === null) brut = localStorage.getItem("evange-douala-v1"); // reprise des anciennes maisons
+  maisons = (JSON.parse(brut) || []).map(h => ({
+    id:h.id, lat:h.lat, lng:h.lng, statut:STATUTS[h.statut] ? h.statut : "visite", nom:h.nom || "", note:h.note || "",
+    date:h.date || Date.now(), maj:h.maj || h.date || Date.now(), supprime:!!h.supprime, sync:h.sync === true
+  }));
+} catch (e) { maisons = []; }
+const visibles = () => maisons.filter(h => !h.supprime);
+function sauver() { try { localStorage.setItem(CLE_LOC, JSON.stringify(maisons)); } catch (e) { montrer("Sauvegarde impossible sur cet appareil"); } }
+
+function montrer(t) {
+  const m = document.getElementById("msg");
+  m.textContent = t; m.classList.add("on");
+  clearTimeout(montrer.t); montrer.t = setTimeout(() => m.classList.remove("on"), 2800);
+}
+const fmt = ts => new Date(ts).toLocaleString("fr-FR", { dateStyle:"short", timeStyle:"short" });
+function distance(a, b, c, d) {
+  const R = 6371000, r = Math.PI / 180;
+  const x = Math.sin((c - a) * r / 2) ** 2 + Math.cos(a * r) * Math.cos(c * r) * Math.sin((d - b) * r / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(x));
+}
+
+/* ---------- Carte (rotation à deux doigts) ---------- */
+const carte = new maplibregl.Map({
+  container:"map", center:[9.7679, 4.0511], zoom:13.5, maxZoom:19.5,
+  pitchWithRotate:false, maxPitch:0, touchPitch:false, dragRotate:true,
+  style:{
+    version:8,
+    sources:{
+      plan:{ type:"raster", tileSize:256, maxzoom:19, tiles:["https://tile.openstreetmap.org/{z}/{x}/{y}.png"], attribution:"© OpenStreetMap" },
+      sat:{ type:"raster", tileSize:256, maxzoom:19, tiles:["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"], attribution:"Imagerie © Esri" }
+    },
+    layers:[
+      { id:"plan", type:"raster", source:"plan" },
+      { id:"sat", type:"raster", source:"sat", layout:{ visibility:"none" } }
+    ]
+  }
+});
+carte.addControl(new maplibregl.NavigationControl({ showCompass:true, showZoom:true, visualizePitch:false }), "top-left");
+function placerControles() {
+  const c = document.querySelector(".maplibregl-ctrl-top-left");
+  if (c) c.style.marginTop = (document.getElementById("barre").offsetHeight + 8) + "px";
+}
+window.addEventListener("resize", placerControles);
+placerControles();
+
+let pret = false, position = null, courante = null, vueSat = false, cadre = false;
+const couleurs = ["match", ["get", "statut"]];
+Object.keys(STATUTS).forEach(k => couleurs.push(k, STATUTS[k].c));
+couleurs.push("#57534e");
+
+function donnees() {
+  return { type:"FeatureCollection", features: visibles().map(h => ({
+    type:"Feature", geometry:{ type:"Point", coordinates:[h.lng, h.lat] }, properties:{ id:h.id, statut:h.statut }
+  })) };
+}
+function rafraichir() { if (pret) carte.getSource("maisons").setData(donnees()); compter(); majEtat(); }
+function cadrer() {
+  const v = visibles(); if (!pret || !v.length) return;
+  const b = new maplibregl.LngLatBounds();
+  v.forEach(h => b.extend([h.lng, h.lat]));
+  carte.fitBounds(b, { padding:80, maxZoom:17, duration:0 });
+  cadre = true;
+}
+
+carte.on("load", () => {
+  carte.addSource("maisons", { type:"geojson", data:donnees() });
+  carte.addLayer({ id:"maisons", type:"circle", source:"maisons",
+    paint:{ "circle-radius":10, "circle-color":couleurs, "circle-stroke-width":3, "circle-stroke-color":"#ffffff" } });
+  carte.addSource("gps", { type:"geojson", data:{ type:"FeatureCollection", features:[] } });
+  carte.addLayer({ id:"gps", type:"circle", source:"gps",
+    paint:{ "circle-radius":8, "circle-color":"#dc2626", "circle-stroke-width":3, "circle-stroke-color":"#ffffff" } });
+  pret = true;
+  placerControles(); cadrer();
+});
+
+function compter() {
+  const el = document.getElementById("compte"); el.innerHTML = "";
+  const v = visibles();
+  Object.keys(STATUTS).forEach(k => {
+    const s = document.createElement("span");
+    s.style.setProperty("--c", STATUTS[k].c);
+    s.textContent = STATUTS[k].nom + " " + v.filter(h => h.statut === k).length;
+    el.appendChild(s);
+  });
+}
+
+/* ---------- Synchronisation entre appareils ---------- */
+let enSync = false, erreurSync = "", minuteurSync;
+function majEtat() {
+  const att = maisons.filter(h => !h.sync).length;
+  const el = document.getElementById("etat");
+  if (erreurSync) el.textContent = "⚠ Synchronisation impossible (" + erreurSync + "). Tes maisons restent sur cette tablette.";
+  else if (!navigator.onLine) el.textContent = "Hors ligne : " + att + " maison(s) en attente d'envoi.";
+  else if (att) el.textContent = "Envoi en cours… (" + att + ")";
+  else el.textContent = "✓ Synchronisé avec l'équipe";
+  placerControles();
+}
+function planSync() { clearTimeout(minuteurSync); minuteurSync = setTimeout(syncer, 1200); }
+async function api(chemin, opts) {
+  opts = opts || {};
+  const r = await fetch(SUPA + "/rest/v1/" + chemin, Object.assign({}, opts, {
+    headers:Object.assign({ apikey:CLE_PUB, "x-equipe":equipe, "Content-Type":"application/json" }, opts.headers || {})
+  }));
+  if (!r.ok) throw new Error(r.status);
+  return r;
+}
+async function syncer() {
+  if (enSync) return;
+  if (!navigator.onLine) { majEtat(); return; }
+  enSync = true;
+  try {
+    const att = maisons.filter(h => !h.sync);
+    if (att.length) {
+      const snap = new Map(att.map(h => [h.id, h.maj]));
+      await api("maisons?on_conflict=equipe,id", {
+        method:"POST", headers:{ Prefer:"resolution=merge-duplicates,return=minimal" },
+        body:JSON.stringify(att.map(h => ({ equipe, id:h.id, lat:h.lat, lng:h.lng, statut:h.statut, nom:h.nom, note:h.note, date:h.date, supprime:!!h.supprime, maj:h.maj })))
+      });
+      att.forEach(h => { if (snap.get(h.id) === h.maj) h.sync = true; });
+    }
+    const curs = parseInt(localStorage.getItem(CLE_CURS) || "0", 10);
+    let depuis = Math.max(0, curs - 300000), max = curs, change = false;
+    for (;;) {
+      const rows = await (await api("maisons?select=*&order=maj.asc&limit=1000&maj=gt." + depuis)).json();
+      rows.forEach(r => {
+        if (r.maj > max) max = r.maj;
+        const loc = maisons.find(h => h.id === r.id);
+        if (!loc) { maisons.push({ id:r.id, lat:r.lat, lng:r.lng, statut:STATUTS[r.statut] ? r.statut : "visite", nom:r.nom || "", note:r.note || "", date:r.date, maj:r.maj, supprime:!!r.supprime, sync:true }); change = true; }
+        else if (r.maj > loc.maj) { Object.assign(loc, { lat:r.lat, lng:r.lng, statut:STATUTS[r.statut] ? r.statut : loc.statut, nom:r.nom || "", note:r.note || "", date:r.date, maj:r.maj, supprime:!!r.supprime, sync:true }); change = true; }
+      });
+      if (rows.length < 1000 || rows[rows.length - 1].maj === depuis) break;
+      depuis = rows[rows.length - 1].maj;
+    }
+    try { localStorage.setItem(CLE_CURS, String(max)); } catch (e) {}
+    erreurSync = "";
+    sauver();
+    if (change) {
+      if (courante && maisons.find(h => h.id === courante.id && h.supprime)) fermer();
+      rafraichir();
+      if (!cadre) cadrer();
+    }
+  } catch (e) {
+    erreurSync = e.message === "Failed to fetch" ? "pas de connexion" : "erreur " + e.message;
+  }
+  enSync = false; majEtat();
+}
+window.addEventListener("online", syncer);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) syncer(); });
+setInterval(() => { if (!document.hidden) syncer(); }, 10000);
+
+/* ---------- Marquer une maison ---------- */
+function modifie(h) { h.maj = Date.now(); h.sync = false; sauver(); planSync(); }
+function ajouter(lat, lng) {
+  let deja = null, d = Infinity;
+  visibles().forEach(h => { const x = distance(lat, lng, h.lat, h.lng); if (x < d) { d = x; deja = h; } });
+  if (deja && d <= DISTANCE_MIN) { montrer("Déjà marquée le " + fmt(deja.date)); ouvrir(deja.id); return; }
+  const h = { id:Date.now().toString(36) + Math.random().toString(36).slice(2, 6), lat, lng, statut:"visite", nom:"", note:"", date:Date.now(), maj:0, supprime:false, sync:false };
+  maisons.push(h); modifie(h); rafraichir(); ouvrir(h.id);
+}
+carte.on("click", e => {
+  if (fiche.classList.contains("ouverte")) { fermer(); return; }
+  if (pret) {
+    const f = carte.queryRenderedFeatures([[e.point.x - 14, e.point.y - 14], [e.point.x + 14, e.point.y + 14]], { layers:["maisons"] });
+    if (f.length) { ouvrir(f[0].properties.id); return; }
+  }
+  ajouter(e.lngLat.lat, e.lngLat.lng);
+});
+
+/* ---------- Fiche ---------- */
+const fiche = document.getElementById("fiche");
+const boites = document.getElementById("statuts");
+Object.keys(STATUTS).forEach(k => {
+  const b = document.createElement("button");
+  b.textContent = STATUTS[k].nom; b.dataset.k = k; b.style.setProperty("--c", STATUTS[k].c);
+  b.onclick = () => {
+    if (!courante) return;
+    courante.statut = k; courante.date = Date.now();
+    modifie(courante); rafraichir(); afficherStatut();
+    document.getElementById("fDate").textContent = "Mis à jour le " + fmt(courante.date);
+  };
+  boites.appendChild(b);
+});
+function afficherStatut() { boites.querySelectorAll("button").forEach(b => b.classList.toggle("actif", !!courante && b.dataset.k === courante.statut)); }
+function ouvrir(id) {
+  courante = maisons.find(h => h.id === id && !h.supprime); if (!courante) return;
+  document.getElementById("fDate").textContent = "Marquée le " + fmt(courante.date);
+  document.getElementById("fNom").value = courante.nom;
+  document.getElementById("fNote").value = courante.note;
+  afficherStatut(); fiche.classList.add("ouverte");
+}
+function fermer() { fiche.classList.remove("ouverte"); courante = null; }
+document.getElementById("fNom").oninput = e => { if (courante) { courante.nom = e.target.value; modifie(courante); } };
+document.getElementById("fNote").oninput = e => { if (courante) { courante.note = e.target.value; modifie(courante); } };
+document.getElementById("fermer").onclick = fermer;
+document.getElementById("suppr").onclick = () => {
+  if (!courante || !confirm("Supprimer cette maison pour toute l'équipe ?")) return;
+  courante.supprime = true; modifie(courante); rafraichir(); fermer();
+};
+
+/* ---------- Satellite ---------- */
+document.getElementById("btnVue").onclick = () => {
+  vueSat = !vueSat;
+  carte.setLayoutProperty("sat", "visibility", vueSat ? "visible" : "none");
+  carte.setLayoutProperty("plan", "visibility", vueSat ? "none" : "visible");
+  document.getElementById("btnVue").textContent = vueSat ? "Plan" : "Satellite";
+};
+
+/* ---------- Recherche de quartier ---------- */
+async function aller() {
+  const t = document.getElementById("quartier").value.trim(); if (!t) return;
+  try {
+    const r = await fetch("https://nominatim.openstreetmap.org/search?format=json&limit=1&q=" + encodeURIComponent(t + ", Douala, Cameroun"));
+    const d = await r.json();
+    if (!d.length) { montrer("Quartier introuvable. Essaie une autre orthographe."); return; }
+    carte.flyTo({ center:[parseFloat(d[0].lon), parseFloat(d[0].lat)], zoom:16 });
+  } catch (e) { montrer("Recherche impossible. Vérifie ta connexion."); }
+}
+document.getElementById("btnAller").onclick = aller;
+document.getElementById("quartier").addEventListener("keydown", e => { if (e.key === "Enter") aller(); });
+
+/* ---------- Sauvegarde / restauration ---------- */
+document.getElementById("btnSauve").onclick = () => {
+  const v = visibles();
+  if (!v.length) { montrer("Aucune maison à sauvegarder"); return; }
+  const blob = new Blob([JSON.stringify(v)], { type:"application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "maisons-douala-" + new Date().toISOString().slice(0, 10) + ".json";
+  document.body.appendChild(a); a.click(); a.remove();
+  montrer("Sauvegarde enregistrée dans tes téléchargements");
+};
+document.getElementById("btnRestaure").onclick = () => document.getElementById("fichier").click();
+document.getElementById("fichier").onchange = e => {
+  const f = e.target.files[0]; if (!f) return;
+  const lecteur = new FileReader();
+  lecteur.onload = () => {
+    try {
+      const liste = JSON.parse(lecteur.result);
+      if (!Array.isArray(liste)) throw 0;
+      let n = 0;
+      liste.forEach(h => {
+        if (h && h.id && typeof h.lat === "number" && typeof h.lng === "number" && STATUTS[h.statut]) {
+          const loc = maisons.find(x => x.id === h.id);
+          if (loc && !loc.supprime) return;
+          const nv = { id:h.id, lat:h.lat, lng:h.lng, statut:h.statut, nom:h.nom || "", note:h.note || "", date:h.date || Date.now(), maj:0, supprime:false, sync:false };
+          if (loc) Object.assign(loc, nv); else maisons.push(nv);
+          modifie(loc || nv); n++;
+        }
+      });
+      rafraichir();
+      montrer(n + " maison(s) restaurée(s)");
+    } catch (err) { montrer("Fichier de sauvegarde non valide"); }
+  };
+  lecteur.readAsText(f); e.target.value = "";
+};
+
+document.getElementById("btnEquipe").onclick = () => {
+  if (!confirm("Changer de code d'équipe ? Tes maisons restent enregistrées pour l'équipe actuelle.")) return;
+  try { localStorage.removeItem("evange-equipe"); } catch (e) {}
+  location.reload();
+};
+
+/* ---------- GPS ---------- */
+function suivreGps() {
+  if (!navigator.geolocation) { montrer("GPS non disponible sur cet appareil"); return; }
+  navigator.geolocation.watchPosition(p => {
+    position = [p.coords.longitude, p.coords.latitude];
+    if (pret) carte.getSource("gps").setData({ type:"FeatureCollection", features:[{ type:"Feature", geometry:{ type:"Point", coordinates:position }, properties:{} }] });
+  }, () => montrer("Position introuvable. Active le GPS et autorise la localisation."),
+  { enableHighAccuracy:true, maximumAge:5000, timeout:20000 });
+}
+document.getElementById("btnPos").onclick = () => { if (position) carte.easeTo({ center:position, zoom:18 }); else montrer("Recherche de la position…"); };
+document.getElementById("btnIci").onclick = () => {
+  if (!position) { montrer("Position pas encore trouvée."); return; }
+  carte.easeTo({ center:position, zoom:18 }); ajouter(position[1], position[0]);
+};
+
+compter(); majEtat(); suivreGps(); syncer();
+}
+</script>
+</body>
+</html>
